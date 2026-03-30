@@ -1,0 +1,1969 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Metadata Extraction Prototype</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <style>
+        :root {
+            --zenodo-blue: #2c6fa8;
+            --zenodo-blue-dark: #1f5687;
+            --zenodo-blue-light: #4e8ec1;
+            --zenodo-green: #5cb85c;
+            --zenodo-green-dark: #4cae4c;
+            --gray-bg: #f5f5f5;
+            --gray-border: #ddd;
+            --gray-light: #e8e8e8;
+            --text-primary: #333;
+            --text-secondary: #666;
+            --text-muted: #999;
+            --accent-red: #d9534f;
+            --accent-amber: #f0ad4e;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+            background: #efefef;
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2rem;
+            color: var(--text-primary);
+            font-size: 14px;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 900px;
+            background: white;
+            border-radius: 4px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+            overflow: hidden;
+            border: 1px solid var(--gray-border);
+        }
+
+        /* Step Indicator */
+        .steps {
+            display: flex;
+            padding: 1rem 1.5rem;
+            gap: 0.5rem;
+            background: var(--gray-bg);
+            border-bottom: 1px solid var(--gray-border);
+        }
+
+        .step {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-size: 13px;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: color 0.2s ease;
+        }
+
+        .step:hover:not(.active):not(.complete) {
+            color: var(--zenodo-blue);
+        }
+
+        .step-number {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: white;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 600;
+            font-size: 13px;
+            border: 2px solid var(--gray-border);
+            transition: all 0.2s ease;
+        }
+
+        .step.active .step-number {
+            background: var(--zenodo-blue);
+            color: white;
+            border-color: var(--zenodo-blue);
+        }
+
+        .step.complete .step-number {
+            background: var(--zenodo-green);
+            color: white;
+            border-color: var(--zenodo-green);
+        }
+
+        .step.active {
+            color: var(--zenodo-blue);
+            font-weight: 600;
+        }
+
+        .step.complete {
+            color: var(--text-secondary);
+        }
+
+        .step-text {
+            display: none;
+        }
+
+        @media (min-width: 640px) {
+            .step-text {
+                display: inline;
+            }
+        }
+
+        .header {
+            padding: 1.5rem;
+            border-bottom: 1px solid var(--gray-border);
+            background: white;
+        }
+
+        .header h1 {
+            font-size: 24px;
+            font-weight: 500;
+            color: var(--text-primary);
+            margin-bottom: 0.5rem;
+        }
+
+        .header p {
+            color: var(--text-secondary);
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .content {
+            padding: 2rem;
+            min-height: 400px;
+        }
+
+        /* File Selection Stage */
+        .file-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+        }
+
+        .file-item {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.75rem;
+            background: white;
+            border: 1px solid var(--gray-border);
+            border-radius: 3px;
+            transition: all 0.15s ease;
+        }
+
+        .file-item:hover {
+            border-color: var(--zenodo-blue);
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .file-checkbox {
+            width: 18px;
+            height: 18px;
+            cursor: pointer;
+            accent-color: var(--zenodo-blue);
+        }
+
+        .file-icon {
+            width: 36px;
+            height: 36px;
+            background: var(--zenodo-blue);
+            border-radius: 3px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 600;
+            font-size: 11px;
+        }
+
+        .file-info {
+            flex: 1;
+        }
+
+        .file-name {
+            font-weight: 500;
+            font-size: 14px;
+            margin-bottom: 0.25rem;
+            color: var(--text-primary);
+        }
+
+        .file-size {
+            font-size: 12px;
+            color: var(--text-muted);
+        }
+
+        /* Progress Stage */
+        .progress-container {
+            opacity: 0;
+            animation: fadeIn 0.4s ease forwards;
+        }
+
+        @keyframes fadeIn {
+            to { opacity: 1; }
+        }
+
+        .progress-header {
+            text-align: center;
+            margin-bottom: 2rem;
+        }
+
+        .progress-title {
+            font-size: 18px;
+            font-weight: 500;
+            color: var(--text-primary);
+            margin-bottom: 0.5rem;
+        }
+
+        .progress-subtitle {
+            color: var(--text-secondary);
+            font-size: 14px;
+        }
+
+        .progress-bar-wrapper {
+            background: var(--gray-bg);
+            border: 1px solid var(--gray-border);
+            border-radius: 3px;
+            padding: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .progress-bar {
+            height: 20px;
+            background: white;
+            border-radius: 3px;
+            overflow: hidden;
+            margin-bottom: 0.75rem;
+            border: 1px solid var(--gray-border);
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: var(--zenodo-blue);
+            border-radius: 2px;
+            transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .progress-stats {
+            display: flex;
+            justify-content: space-between;
+            font-size: 13px;
+        }
+
+        .progress-percent {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .progress-time {
+            color: var(--text-secondary);
+        }
+
+        .progress-stages {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        .stage {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem;
+            background: white;
+            border: 1px solid var(--gray-border);
+            border-radius: 3px;
+            opacity: 0;
+            transform: translateY(10px);
+            animation: slideIn 0.4s ease forwards;
+        }
+
+        @keyframes slideIn {
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .stage:nth-child(1) { animation-delay: 0.1s; }
+        .stage:nth-child(2) { animation-delay: 0.2s; }
+        .stage:nth-child(3) { animation-delay: 0.3s; }
+        .stage:nth-child(4) { animation-delay: 0.4s; }
+
+        .stage-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 13px;
+            flex-shrink: 0;
+        }
+
+        .stage.pending .stage-icon {
+            background: var(--gray-light);
+            color: var(--text-muted);
+        }
+
+        .stage.active .stage-icon {
+            background: var(--zenodo-blue);
+            color: white;
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.08); }
+        }
+
+        .stage.complete .stage-icon {
+            background: var(--zenodo-green);
+            color: white;
+        }
+
+        .stage-text {
+            flex: 1;
+            font-size: 14px;
+            font-weight: 400;
+            color: var(--text-secondary);
+        }
+
+        .stage.active .stage-text {
+            color: var(--text-primary);
+            font-weight: 500;
+        }
+
+        .stage.complete .stage-text {
+            color: var(--text-secondary);
+        }
+
+        /* Review Stage */
+        .review-container {
+            opacity: 0;
+            animation: fadeIn 0.4s ease forwards;
+        }
+
+        .metadata-list {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .metadata-item {
+            background: white;
+            border: 1px solid var(--gray-border);
+            border-radius: 3px;
+            overflow: hidden;
+            opacity: 0;
+            transform: translateY(10px);
+            animation: slideIn 0.4s ease forwards;
+        }
+
+        .metadata-item:nth-child(1) { animation-delay: 0.1s; }
+        .metadata-item:nth-child(2) { animation-delay: 0.2s; }
+        .metadata-item:nth-child(3) { animation-delay: 0.3s; }
+        .metadata-item:nth-child(4) { animation-delay: 0.4s; }
+        .metadata-item:nth-child(5) { animation-delay: 0.5s; }
+
+        .metadata-item.accepted {
+            border-color: var(--zenodo-green);
+            background: rgba(92, 184, 92, 0.02);
+        }
+
+        .metadata-item.rejected {
+            border-color: var(--accent-red);
+            background: rgba(217, 83, 79, 0.02);
+            opacity: 0.6 !important;
+        }
+
+        .metadata-item.refining {
+            border-color: var(--accent-amber);
+            background: rgba(240, 173, 78, 0.02);
+        }
+
+        .metadata-header {
+            padding: 1rem 1.25rem 0.75rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 1rem;
+        }
+
+        .metadata-field {
+            flex: 1;
+        }
+
+        .field-label-row {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .field-label {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+        }
+
+        .confidence-badge {
+            display: inline-flex;
+            align-items: center;
+            padding: 0.15rem 0.5rem;
+            background: var(--gray-light);
+            border-radius: 3px;
+            font-size: 11px;
+            color: var(--text-secondary);
+            font-weight: 600;
+            cursor: help;
+            position: relative;
+        }
+
+        .confidence-badge:hover::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            top: calc(100% + 0.5rem);
+            left: 50%;
+            transform: translateX(-50%);
+            background: var(--text-primary);
+            color: white;
+            padding: 0.4rem 0.6rem;
+            border-radius: 3px;
+            white-space: nowrap;
+            font-size: 12px;
+            font-weight: 400;
+            z-index: 100;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+        }
+
+        .confidence-badge.high {
+            background: rgba(92, 184, 92, 0.15);
+            color: var(--zenodo-green-dark);
+        }
+
+        .confidence-badge.medium {
+            background: rgba(240, 173, 78, 0.15);
+            color: #d08805;
+        }
+
+        .field-value {
+            font-size: 14px;
+            color: var(--text-primary);
+            line-height: 1.5;
+            margin-bottom: 0.75rem;
+        }
+
+        .field-source {
+            font-size: 12px;
+            color: var(--text-muted);
+            font-style: italic;
+        }
+
+        .metadata-actions {
+            display: flex;
+            gap: 0.5rem;
+            flex-shrink: 0;
+        }
+
+        .action-btn {
+            width: 30px;
+            height: 30px;
+            border: 1px solid var(--gray-border);
+            background: white;
+            border-radius: 3px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            transition: all 0.15s ease;
+        }
+
+        .action-btn:hover {
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+        }
+
+        .action-btn.accept:hover {
+            background: var(--zenodo-green);
+            border-color: var(--zenodo-green);
+            color: white;
+        }
+
+        .action-btn.reject:hover {
+            background: var(--accent-red);
+            border-color: var(--accent-red);
+            color: white;
+        }
+
+        .action-btn.refine:hover {
+            background: var(--accent-amber);
+            border-color: var(--accent-amber);
+            color: white;
+        }
+
+        .refinement-input {
+            padding: 1rem 1.25rem;
+            border-top: 1px solid var(--gray-border);
+            background: var(--gray-bg);
+            display: none;
+        }
+
+        .metadata-item.refining .refinement-input {
+            display: block;
+            animation: slideDown 0.3s ease;
+        }
+
+        @keyframes slideDown {
+            from {
+                opacity: 0;
+                max-height: 0;
+            }
+            to {
+                opacity: 1;
+                max-height: 300px;
+            }
+        }
+
+        .refinement-label {
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+
+        .refinement-textarea {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid var(--gray-border);
+            border-radius: 3px;
+            font-family: inherit;
+            font-size: 13px;
+            resize: vertical;
+            min-height: 80px;
+            background: white;
+            margin-bottom: 0.75rem;
+        }
+
+        .refinement-textarea:focus {
+            outline: none;
+            border-color: var(--zenodo-blue);
+        }
+
+        .refinement-submit {
+            padding: 0.5rem 1rem;
+            background: var(--accent-amber);
+            color: white;
+            border: none;
+            border-radius: 3px;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            font-family: inherit;
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+
+        .refinement-submit:hover {
+            background: #d08805;
+        }
+
+        .refinement-submit.loading {
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+
+        .refinement-submit .spinner {
+            width: 14px;
+            height: 14px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            display: none;
+        }
+
+        .refinement-submit.loading .spinner {
+            display: block;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        /* Authors special handling */
+        .authors-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            margin-top: 0.75rem;
+        }
+
+        .author-item {
+            padding: 0.75rem;
+            background: var(--gray-bg);
+            border: 1px solid var(--gray-border);
+            border-radius: 3px;
+            display: block;
+            transition: all 0.15s ease;
+        }
+
+        .author-item.accepted {
+            background: rgba(92, 184, 92, 0.05);
+            border-color: var(--zenodo-green);
+        }
+
+        .author-item.rejected {
+            background: rgba(217, 83, 79, 0.05);
+            border-color: var(--accent-red);
+            opacity: 0.6;
+        }
+
+        .author-item.refining {
+            background: rgba(240, 173, 78, 0.05);
+            border-color: var(--accent-amber);
+        }
+
+        .author-refinement {
+            padding: 0.75rem;
+            border-top: 1px solid var(--border);
+            background: white;
+            display: none;
+        }
+
+        .author-item.refining .author-refinement {
+            display: block;
+            animation: slideDown 0.3s ease;
+        }
+
+        .author-refinement-label {
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+
+        .author-refinement-textarea {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1.5px solid var(--border);
+            border-radius: 4px;
+            font-family: 'Work Sans', sans-serif;
+            font-size: 0.8rem;
+            resize: vertical;
+            min-height: 60px;
+            background: white;
+            margin-bottom: 0.5rem;
+        }
+
+        .author-refinement-textarea:focus {
+            outline: none;
+            border-color: var(--accent-amber);
+        }
+
+        .author-refinement-submit {
+            padding: 0.4rem 0.75rem;
+            background: var(--accent-amber);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-family: 'Work Sans', sans-serif;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .author-refinement-submit:hover {
+            background: #b8660a;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 6px rgba(217, 119, 6, 0.3);
+        }
+
+        .author-refinement-submit.loading {
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+
+        .author-refinement-submit .spinner {
+            width: 12px;
+            height: 12px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            display: none;
+        }
+
+        .author-refinement-submit.loading .spinner {
+            display: block;
+        }
+
+        .author-info {
+            flex: 1;
+        }
+
+        .author-name {
+            font-weight: 500;
+            color: var(--text-primary);
+            margin-bottom: 0.25rem;
+            font-size: 14px;
+        }
+
+        .author-details {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        .author-detail {
+            display: flex;
+            align-items: center;
+            gap: 0.35rem;
+        }
+
+        .orcid-icon {
+            width: 16px;
+            height: 16px;
+        }
+
+        .orcid-icon.missing {
+            opacity: 0.3;
+        }
+
+        .author-detail.missing {
+            opacity: 0.5;
+            font-style: italic;
+        }
+
+        .author-actions {
+            display: flex;
+            gap: 0.35rem;
+        }
+
+        .author-action-btn {
+            width: 28px;
+            height: 28px;
+            border: 1.5px solid var(--border);
+            background: white;
+            border-radius: 5px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.85rem;
+            transition: all 0.2s ease;
+        }
+
+        .author-action-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 2px 6px rgba(26, 35, 50, 0.1);
+        }
+
+        .author-action-btn.accept:hover {
+            background: var(--accent-green);
+            border-color: var(--accent-green);
+            color: white;
+        }
+
+        .author-action-btn.reject:hover {
+            background: var(--accent-red);
+            border-color: var(--accent-red);
+            color: white;
+        }
+
+        .author-action-btn.refine:hover {
+            background: var(--accent-amber);
+            border-color: var(--accent-amber);
+            color: white;
+        }
+
+        .authors-controls {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.75rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid var(--border);
+        }
+
+        .btn-small {
+            padding: 0.5rem 0.75rem;
+            border: 1.5px solid var(--border);
+            background: white;
+            border-radius: 5px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-family: 'Work Sans', sans-serif;
+        }
+
+        .btn-small:hover {
+            background: var(--navy);
+            border-color: var(--navy);
+            color: white;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 6px rgba(26, 35, 50, 0.1);
+        }
+
+        /* Keywords special handling */
+        .keywords-list {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-top: 0.75rem;
+        }
+
+        .keyword-item {
+            padding: 0.6rem 0.75rem;
+            background: var(--gray-bg);
+            border: 1px solid var(--gray-border);
+            border-radius: 3px;
+            display: block;
+            transition: all 0.15s ease;
+        }
+
+        .keyword-item.accepted {
+            background: rgba(92, 184, 92, 0.05);
+            border-color: var(--zenodo-green);
+        }
+
+        .keyword-item.rejected {
+            background: rgba(217, 83, 79, 0.05);
+            border-color: var(--accent-red);
+            opacity: 0.6;
+        }
+
+        .keyword-item.refining {
+            background: rgba(240, 173, 78, 0.05);
+            border-color: var(--accent-amber);
+        }
+
+        .keyword-text {
+            font-size: 14px;
+            color: var(--text-primary);
+        }
+
+        .keyword-actions {
+            display: flex;
+            gap: 0.35rem;
+        }
+
+        .keyword-action-btn {
+            width: 26px;
+            height: 26px;
+            border: 1.5px solid var(--border);
+            background: white;
+            border-radius: 5px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.8rem;
+            transition: all 0.2s ease;
+        }
+
+        .keyword-action-btn:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 2px 6px rgba(26, 35, 50, 0.1);
+        }
+
+        .keyword-action-btn.accept:hover {
+            background: var(--accent-green);
+            border-color: var(--accent-green);
+            color: white;
+        }
+
+        .keyword-action-btn.reject:hover {
+            background: var(--accent-red);
+            border-color: var(--accent-red);
+            color: white;
+        }
+
+        .keyword-action-btn.refine:hover {
+            background: var(--accent-amber);
+            border-color: var(--accent-amber);
+            color: white;
+        }
+
+        .keyword-refinement {
+            padding: 0.75rem 0 0;
+            border-top: 1px solid var(--border);
+            margin-top: 0.75rem;
+            display: none;
+        }
+
+        .keyword-item.refining .keyword-refinement {
+            display: block;
+            animation: slideDown 0.3s ease;
+        }
+
+        .keyword-refinement-label {
+            font-size: 0.75rem;
+            font-weight: 500;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+        }
+
+        .keyword-refinement-textarea {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1.5px solid var(--border);
+            border-radius: 4px;
+            font-family: 'Work Sans', sans-serif;
+            font-size: 0.8rem;
+            resize: vertical;
+            min-height: 60px;
+            background: white;
+            margin-bottom: 0.5rem;
+        }
+
+        .keyword-refinement-textarea:focus {
+            outline: none;
+            border-color: var(--accent-amber);
+        }
+
+        .keyword-refinement-submit {
+            padding: 0.4rem 0.75rem;
+            background: var(--accent-amber);
+            color: white;
+            border: none;
+            border-radius: 4px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            font-family: 'Work Sans', sans-serif;
+            display: flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+
+        .keyword-refinement-submit:hover {
+            background: #b8660a;
+            transform: translateY(-1px);
+            box-shadow: 0 2px 6px rgba(217, 119, 6, 0.3);
+        }
+
+        .keyword-refinement-submit.loading {
+            opacity: 0.7;
+            cursor: not-allowed;
+        }
+
+        .keyword-refinement-submit .spinner {
+            width: 12px;
+            height: 12px;
+            border: 2px solid rgba(255, 255, 255, 0.3);
+            border-top-color: white;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            display: none;
+        }
+
+        .keyword-refinement-submit.loading .spinner {
+            display: block;
+        }
+
+        .keywords-controls {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.75rem;
+            padding-top: 0.75rem;
+            border-top: 1px solid var(--border);
+        }
+
+        /* Unable to extract section */
+        .unable-extract {
+            background: #fffef8;
+            border: 1px dashed var(--gray-border);
+            border-radius: 3px;
+            padding: 1rem;
+            opacity: 0;
+            animation: slideIn 0.4s ease forwards;
+            animation-delay: 0.6s;
+        }
+
+        .unable-extract-title {
+            font-size: 12px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            margin-bottom: 0.75rem;
+        }
+
+        .unable-extract-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+
+        .unable-extract-item {
+            padding: 0.35rem 0.6rem;
+            background: var(--gray-light);
+            border-radius: 3px;
+            font-size: 12px;
+            color: var(--text-secondary);
+        }
+
+        /* Footer */
+        .footer {
+            padding: 1rem 1.5rem;
+            border-top: 1px solid var(--gray-border);
+            background: var(--gray-bg);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .btn {
+            padding: 0.5rem 1.25rem;
+            border: none;
+            border-radius: 3px;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+
+        .btn-secondary {
+            background: white;
+            color: var(--text-primary);
+            border: 1px solid var(--gray-border);
+        }
+
+        .btn-secondary:hover {
+            background: var(--gray-light);
+        }
+
+        .btn-primary {
+            background: var(--zenodo-blue);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            background: var(--zenodo-blue-dark);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .footer-info {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="steps">
+            <div class="step active" data-step="0" onclick="goToStep(0)">
+                <div class="step-number">1</div>
+                <span class="step-text">Select</span>
+            </div>
+            <div class="step" data-step="1">
+                <div class="step-number">2</div>
+                <span class="step-text">Extract</span>
+            </div>
+            <div class="step" data-step="2">
+                <div class="step-number">3</div>
+                <span class="step-text">Review</span>
+            </div>
+        </div>
+
+        <div class="header">
+            <h1>Auto-fill Metadata</h1>
+            <p id="headerDesc">Select files to extract metadata from</p>
+        </div>
+
+        <div class="content" id="content">
+            <!-- Content will be dynamically rendered -->
+        </div>
+
+        <div class="footer" id="footer">
+            <!-- Footer buttons will be dynamically rendered -->
+        </div>
+    </div>
+
+    <script>
+        const stages = ['file-selection', 'processing', 'review'];
+        let currentStage = 0;
+        let metadataItems = [];
+        let authorItems = [];
+        let keywordItems = [];
+
+        const mockMetadata = [
+            {
+                field: 'Title',
+                value: 'Deep Learning Approaches for Protein Structure Prediction',
+                source: 'Extracted from PDF header (page 1)',
+                confidence: 'high'
+            },
+            {
+                field: 'Authors',
+                isAuthorList: true,
+                authors: [
+                    { name: 'Sarah Johnson', orcid: '0000-0002-1234-5678', affiliation: 'Stanford University', status: 'pending' },
+                    { name: 'Michael Chen', orcid: null, affiliation: 'MIT', status: 'pending' },
+                    { name: 'Anna Kowalski', orcid: '0000-0003-9876-5432', affiliation: 'University of Warsaw', status: 'pending' },
+                    { name: 'David Rodriguez', orcid: '0000-0001-5555-6666', affiliation: null, status: 'pending' }
+                ],
+                source: 'Extracted from authors table (page 1)',
+                confidence: 'high'
+            },
+            {
+                field: 'Publication Date',
+                value: '2024-03-15',
+                source: 'Found in document metadata',
+                confidence: 'high'
+            },
+            {
+                field: 'DOI',
+                value: '10.1234/example.2024.003',
+                source: 'Extracted from PDF metadata and verified in header',
+                confidence: 'high'
+            },
+            {
+                field: 'Keywords',
+                isKeywordList: true,
+                keywords: [
+                    { text: 'machine learning', status: 'pending' },
+                    { text: 'protein folding', status: 'pending' },
+                    { text: 'computational biology', status: 'pending' },
+                    { text: 'neural networks', status: 'pending' }
+                ],
+                source: 'Extracted from abstract and introduction',
+                confidence: 'medium'
+            }
+        ];
+
+        const unableToExtract = ['License', 'Funding Information', 'Related Publications'];
+
+        function updateStepIndicator() {
+            document.querySelectorAll('.step').forEach((step, idx) => {
+                step.classList.remove('active', 'complete');
+                const stepNum = step.querySelector('.step-number');
+
+                if (idx < currentStage) {
+                    step.classList.add('complete');
+                    stepNum.textContent = '✓';
+                } else if (idx === currentStage) {
+                    step.classList.add('active');
+                    stepNum.textContent = idx + 1;
+                } else {
+                    stepNum.textContent = idx + 1;
+                }
+            });
+        }
+
+        function goToStep(step) {
+            if (step < currentStage || (step === 0 && currentStage > 0)) {
+                currentStage = step;
+                updateStepIndicator();
+
+                if (step === 0) {
+                    renderFileSelection();
+                } else if (step === 2 && currentStage >= 2) {
+                    renderReview();
+                }
+            }
+        }
+
+        function renderFileSelection() {
+            document.getElementById('headerDesc').textContent = 'Select files to extract metadata from';
+
+            const content = document.getElementById('content');
+            content.innerHTML = `
+                <div class="file-list">
+                    <div class="file-item">
+                        <input type="checkbox" class="file-checkbox" checked>
+                        <div class="file-icon">PDF</div>
+                        <div class="file-info">
+                            <div class="file-name">research-paper.pdf</div>
+                            <div class="file-size">2.4 MB</div>
+                        </div>
+                    </div>
+                    <div class="file-item">
+                        <input type="checkbox" class="file-checkbox" checked>
+                        <div class="file-icon">CSV</div>
+                        <div class="file-info">
+                            <div class="file-name">dataset-results.csv</div>
+                            <div class="file-size">856 KB</div>
+                        </div>
+                    </div>
+                    <div class="file-item">
+                        <input type="checkbox" class="file-checkbox">
+                        <div class="file-icon">MD</div>
+                        <div class="file-info">
+                            <div class="file-name">README.md</div>
+                            <div class="file-size">12 KB</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            renderFooter('file-selection');
+        }
+
+        function renderProcessing() {
+            document.getElementById('headerDesc').textContent = 'Extracting metadata from your files';
+
+            const content = document.getElementById('content');
+            content.innerHTML = `
+                <div class="progress-container">
+                    <div class="progress-header">
+                        <div class="progress-title">Extracting Metadata</div>
+                        <div class="progress-subtitle">Analyzing your files...</div>
+                    </div>
+
+                    <div class="progress-bar-wrapper">
+                        <div class="progress-bar">
+                            <div class="progress-fill" id="progressFill" style="width: 0%"></div>
+                        </div>
+                        <div class="progress-stats">
+                            <span class="progress-percent" id="progressPercent">0%</span>
+                            <span class="progress-time" id="progressTime">~45 seconds remaining</span>
+                        </div>
+                    </div>
+
+                    <div class="progress-stages">
+                        <div class="stage pending" id="stage1">
+                            <div class="stage-icon">1</div>
+                            <div class="stage-text">Parsing document structure</div>
+                        </div>
+                        <div class="stage pending" id="stage2">
+                            <div class="stage-icon">2</div>
+                            <div class="stage-text">Extracting bibliographic data</div>
+                        </div>
+                        <div class="stage pending" id="stage3">
+                            <div class="stage-icon">3</div>
+                            <div class="stage-text">Identifying authors and affiliations</div>
+                        </div>
+                        <div class="stage pending" id="stage4">
+                            <div class="stage-icon">4</div>
+                            <div class="stage-text">Generating metadata proposals</div>
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            renderFooter('processing');
+            simulateProgress();
+        }
+
+        function simulateProgress() {
+            let progress = 0;
+            let currentProcessStage = 1;
+
+            const interval = setInterval(() => {
+                progress += Math.random() * 15;
+                if (progress > 100) progress = 100;
+
+                document.getElementById('progressFill').style.width = progress + '%';
+                document.getElementById('progressPercent').textContent = Math.round(progress) + '%';
+
+                const timeRemaining = Math.max(0, Math.round(45 * (100 - progress) / 100));
+                document.getElementById('progressTime').textContent =
+                    timeRemaining > 0 ? `~${timeRemaining} seconds remaining` : 'Completing...';
+
+                if (progress >= 25 && currentProcessStage === 1) {
+                    document.getElementById('stage1').classList.add('active');
+                    currentProcessStage = 2;
+                }
+                if (progress >= 40 && currentProcessStage === 2) {
+                    document.getElementById('stage1').classList.remove('active');
+                    document.getElementById('stage1').classList.add('complete');
+                    document.getElementById('stage1').querySelector('.stage-icon').textContent = '✓';
+                    document.getElementById('stage2').classList.add('active');
+                    currentProcessStage = 3;
+                }
+                if (progress >= 65 && currentProcessStage === 3) {
+                    document.getElementById('stage2').classList.remove('active');
+                    document.getElementById('stage2').classList.add('complete');
+                    document.getElementById('stage2').querySelector('.stage-icon').textContent = '✓';
+                    document.getElementById('stage3').classList.add('active');
+                    currentProcessStage = 4;
+                }
+                if (progress >= 85 && currentProcessStage === 4) {
+                    document.getElementById('stage3').classList.remove('active');
+                    document.getElementById('stage3').classList.add('complete');
+                    document.getElementById('stage3').querySelector('.stage-icon').textContent = '✓';
+                    document.getElementById('stage4').classList.add('active');
+                    currentProcessStage = 5;
+                }
+
+                if (progress >= 100) {
+                    clearInterval(interval);
+                    document.getElementById('stage4').classList.remove('active');
+                    document.getElementById('stage4').classList.add('complete');
+                    document.getElementById('stage4').querySelector('.stage-icon').textContent = '✓';
+                    setTimeout(() => {
+                        currentStage = 2;
+                        updateStepIndicator();
+                        renderReview();
+                    }, 800);
+                }
+            }, 400);
+        }
+
+        function renderReview() {
+            document.getElementById('headerDesc').textContent = 'Review and refine extracted metadata';
+
+            metadataItems = mockMetadata.map((item, idx) => ({
+                ...item,
+                status: 'pending',
+                id: idx
+            }));
+
+            if (metadataItems[1].isAuthorList) {
+                authorItems = metadataItems[1].authors;
+            }
+
+            if (metadataItems[4].isKeywordList) {
+                keywordItems = metadataItems[4].keywords;
+            }
+
+            const itemsHtml = metadataItems.map(item => {
+                if (item.isAuthorList) {
+                    return renderAuthorsField(item);
+                } else if (item.isKeywordList) {
+                    return renderKeywordsField(item);
+                } else {
+                    return renderSimpleField(item);
+                }
+            }).join('');
+
+            const content = document.getElementById('content');
+            content.innerHTML = `
+                <div class="review-container">
+                    <div class="metadata-list">
+                        ${itemsHtml}
+                    </div>
+                    <div class="unable-extract">
+                        <div class="unable-extract-title">Unable to extract with confidence</div>
+                        <div class="unable-extract-list">
+                            ${unableToExtract.map(field => `<div class="unable-extract-item">${field}</div>`).join('')}
+                        </div>
+                    </div>
+                </div>
+            `;
+
+            renderFooter('review');
+        }
+
+        function renderSimpleField(item) {
+            return `
+                <div class="metadata-item" data-id="${item.id}">
+                    <div class="metadata-header">
+                        <div class="metadata-field">
+                            <div class="field-label-row">
+                                <div class="field-label">${item.field}</div>
+                                <span class="confidence-badge ${item.confidence}" data-tooltip="Confidence: ${item.confidence === 'high' ? '95%' : '78%'}">${item.confidence === 'high' ? '95%' : '78%'}</span>
+                            </div>
+                            <div class="field-value" data-field-value="${item.id}">${item.value}</div>
+                            <div class="field-source">${item.source}</div>
+                        </div>
+                        <div class="metadata-actions">
+                            <button class="action-btn accept" onclick="acceptItem(${item.id})" title="Accept">✓</button>
+                            <button class="action-btn reject" onclick="rejectItem(${item.id})" title="Reject">✕</button>
+                            <button class="action-btn refine" onclick="refineItem(${item.id})" title="Refine">✎</button>
+                        </div>
+                    </div>
+                    <div class="refinement-input">
+                        <div class="refinement-label">Provide clarification or correction:</div>
+                        <textarea class="refinement-textarea" id="refinement-text-${item.id}" placeholder="Describe what needs to be changed..."></textarea>
+                        <button class="refinement-submit" onclick="submitRefinement(${item.id})">
+                            <div class="spinner"></div>
+                            <span>Re-extract with guidance</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderAuthorsField(item) {
+            const authorsHtml = item.authors.map((author, idx) => `
+                <div class="author-item" data-author-id="${idx}">
+                    <div style="flex: 1;">
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <div class="author-info">
+                                <div class="author-name">${author.name}</div>
+                                <div class="author-details">
+                                    <div class="author-detail ${author.orcid ? '' : 'missing'}">
+                                        <svg class="orcid-icon ${author.orcid ? '' : 'missing'}" viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+                                            <path fill="#A6CE39" d="M256 128c0 70.7-57.3 128-128 128S0 198.7 0 128 57.3 0 128 0s128 57.3 128 128z"/>
+                                            <path fill="#FFF" d="M86.3 186.2H70.9V79.1h15.4v107.1zM108.9 79.1h41.6c39.6 0 57 28.3 57 53.6 0 27.5-21.5 53.6-56.8 53.6h-41.8V79.1zm15.4 93.3h24.5c34.9 0 42.9-26.5 42.9-39.7C191.7 111.2 178 93 148 93h-23.7v79.4zM88.7 56.8c0 5.5-4.5 10.1-10.1 10.1s-10.1-4.6-10.1-10.1c0-5.6 4.5-10.1 10.1-10.1s10.1 4.6 10.1 10.1z"/>
+                                        </svg>
+                                        <span>${author.orcid || 'Not found'}</span>
+                                    </div>
+                                    <div class="author-detail ${author.affiliation ? '' : 'missing'}">
+                                        <span>🏛️ ${author.affiliation || 'Not found'}</span>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="author-actions">
+                                <button class="author-action-btn accept" onclick="acceptAuthor(${idx})" title="Accept">✓</button>
+                                <button class="author-action-btn reject" onclick="rejectAuthor(${idx})" title="Reject">✕</button>
+                                <button class="author-action-btn refine" onclick="refineAuthor(${idx})" title="Refine">✎</button>
+                            </div>
+                        </div>
+                        <div class="author-refinement">
+                            <div class="author-refinement-label">Clarification for this author:</div>
+                            <textarea class="author-refinement-textarea" id="author-refinement-text-${idx}" placeholder="Describe what needs to be changed..."></textarea>
+                            <button class="author-refinement-submit" onclick="submitAuthorRefinement(${idx})">
+                                <div class="spinner"></div>
+                                <span>Re-extract author</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+
+            return `
+                <div class="metadata-item" data-id="${item.id}">
+                    <div class="metadata-header">
+                        <div class="metadata-field" style="width: 100%;">
+                            <div class="field-label-row">
+                                <div class="field-label">${item.field}</div>
+                                <span class="confidence-badge ${item.confidence}" data-tooltip="Confidence: ${item.confidence === 'high' ? '95%' : '78%'}">${item.confidence === 'high' ? '95%' : '78%'}</span>
+                            </div>
+                            <div class="field-source">${item.source}</div>
+                            <div class="authors-list">
+                                ${authorsHtml}
+                            </div>
+                            <div class="authors-controls">
+                                <button class="btn-small" onclick="acceptAllAuthors()">Accept All</button>
+                                <button class="btn-small" onclick="refineAllAuthors()">Refine All</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="refinement-input">
+                        <div class="refinement-label">Provide overall clarification for authors list:</div>
+                        <textarea class="refinement-textarea" id="refinement-text-${item.id}" placeholder="Describe what needs to be changed across all authors..."></textarea>
+                        <button class="refinement-submit" onclick="submitRefinement(${item.id})">
+                            <div class="spinner"></div>
+                            <span>Re-extract with guidance</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderKeywordsField(item) {
+            const keywordsHtml = item.keywords.map((keyword, idx) => `
+                <div class="keyword-item" data-keyword-id="${idx}">
+                    <div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem;">
+                        <div class="keyword-text">${keyword.text}</div>
+                        <div class="keyword-actions">
+                            <button class="keyword-action-btn accept" onclick="acceptKeyword(${idx})" title="Accept">✓</button>
+                            <button class="keyword-action-btn reject" onclick="rejectKeyword(${idx})" title="Reject">✕</button>
+                            <button class="keyword-action-btn refine" onclick="refineKeyword(${idx})" title="Refine">✎</button>
+                        </div>
+                    </div>
+                    <div class="keyword-refinement">
+                        <div class="keyword-refinement-label">Clarification for this keyword:</div>
+                        <textarea class="keyword-refinement-textarea" id="keyword-refinement-text-${idx}" placeholder="Describe what needs to be changed..."></textarea>
+                        <button class="keyword-refinement-submit" onclick="submitKeywordRefinement(${idx})">
+                            <div class="spinner"></div>
+                            <span>Re-extract keyword</span>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+
+            return `
+                <div class="metadata-item" data-id="${item.id}">
+                    <div class="metadata-header">
+                        <div class="metadata-field" style="width: 100%;">
+                            <div class="field-label-row">
+                                <div class="field-label">${item.field}</div>
+                                <span class="confidence-badge ${item.confidence}" data-tooltip="Confidence: ${item.confidence === 'high' ? '95%' : '78%'}">${item.confidence === 'high' ? '95%' : '78%'}</span>
+                            </div>
+                            <div class="field-source">${item.source}</div>
+                            <div class="keywords-list">
+                                ${keywordsHtml}
+                            </div>
+                            <div class="keywords-controls">
+                                <button class="btn-small" onclick="acceptAllKeywords()">Accept All</button>
+                                <button class="btn-small" onclick="refineAllKeywords()">Refine All</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="refinement-input">
+                        <div class="refinement-label">Provide overall clarification for keywords list:</div>
+                        <textarea class="refinement-textarea" id="refinement-text-${item.id}" placeholder="Describe what needs to be changed across all keywords..."></textarea>
+                        <button class="refinement-submit" onclick="submitRefinement(${item.id})">
+                            <div class="spinner"></div>
+                            <span>Re-extract with guidance</span>
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function acceptItem(id) {
+            const item = metadataItems.find(m => m.id === id);
+            item.status = 'accepted';
+            const element = document.querySelector(`[data-id="${id}"]`);
+            element.classList.remove('rejected', 'refining');
+            element.classList.add('accepted');
+            updateFooter();
+        }
+
+        function rejectItem(id) {
+            const item = metadataItems.find(m => m.id === id);
+            item.status = 'rejected';
+            const element = document.querySelector(`[data-id="${id}"]`);
+            element.classList.remove('accepted', 'refining');
+            element.classList.add('rejected');
+            updateFooter();
+        }
+
+        function refineItem(id) {
+            const item = metadataItems.find(m => m.id === id);
+            const element = document.querySelector(`[data-id="${id}"]`);
+
+            if (item.status === 'refining') {
+                item.status = 'pending';
+                element.classList.remove('refining');
+            } else {
+                item.status = 'refining';
+                element.classList.remove('accepted', 'rejected');
+                element.classList.add('refining');
+            }
+            updateFooter();
+        }
+
+        function acceptAuthor(idx) {
+            authorItems[idx].status = 'accepted';
+            const element = document.querySelector(`[data-author-id="${idx}"]`);
+            element.classList.remove('rejected', 'refining');
+            element.classList.add('accepted');
+            checkAuthorsComplete();
+        }
+
+        function rejectAuthor(idx) {
+            authorItems[idx].status = 'rejected';
+            const element = document.querySelector(`[data-author-id="${idx}"]`);
+            element.classList.remove('accepted', 'refining');
+            element.classList.add('rejected');
+            checkAuthorsComplete();
+        }
+
+        function refineAuthor(idx) {
+            const author = authorItems[idx];
+            const element = document.querySelector(`[data-author-id="${idx}"]`);
+
+            if (author.status === 'refining') {
+                author.status = 'pending';
+                element.classList.remove('refining');
+            } else {
+                author.status = 'refining';
+                element.classList.remove('accepted', 'rejected');
+                element.classList.add('refining');
+            }
+            checkAuthorsComplete();
+        }
+
+        function acceptAllAuthors() {
+            authorItems.forEach((author, idx) => {
+                author.status = 'accepted';
+                const element = document.querySelector(`[data-author-id="${idx}"]`);
+                element.classList.remove('rejected', 'refining');
+                element.classList.add('accepted');
+            });
+            checkAuthorsComplete();
+        }
+
+        function refineAllAuthors() {
+            const authorsItem = metadataItems.find(m => m.isAuthorList);
+            refineItem(authorsItem.id);
+        }
+
+        function checkAuthorsComplete() {
+            const authorsItem = metadataItems.find(m => m.isAuthorList);
+            const allAuthorsHandled = authorItems.every(a => a.status !== 'pending');
+
+            if (allAuthorsHandled && authorsItem.status !== 'refining') {
+                authorsItem.status = 'accepted';
+            } else if (authorsItem.status !== 'refining') {
+                authorsItem.status = 'pending';
+            }
+
+            updateFooter();
+        }
+
+        function acceptKeyword(idx) {
+            keywordItems[idx].status = 'accepted';
+            const element = document.querySelector(`[data-keyword-id="${idx}"]`);
+            element.classList.remove('rejected');
+            element.classList.add('accepted');
+            checkKeywordsComplete();
+        }
+
+        function rejectKeyword(idx) {
+            keywordItems[idx].status = 'rejected';
+            const element = document.querySelector(`[data-keyword-id="${idx}"]`);
+            element.classList.remove('accepted');
+            element.classList.add('rejected');
+            checkKeywordsComplete();
+        }
+
+        function acceptAllKeywords() {
+            keywordItems.forEach((keyword, idx) => {
+                keyword.status = 'accepted';
+                const element = document.querySelector(`[data-keyword-id="${idx}"]`);
+                element.classList.remove('rejected');
+                element.classList.add('accepted');
+            });
+            checkKeywordsComplete();
+        }
+
+        function checkKeywordsComplete() {
+            const keywordsItem = metadataItems.find(m => m.isKeywordList);
+            const allKeywordsHandled = keywordItems.every(k => k.status !== 'pending');
+
+            if (allKeywordsHandled) {
+                keywordsItem.status = 'accepted';
+            } else {
+                keywordsItem.status = 'pending';
+            }
+
+            updateFooter();
+        }
+
+        function refineKeyword(idx) {
+            const keyword = keywordItems[idx];
+            const element = document.querySelector(`[data-keyword-id="${idx}"]`);
+
+            if (keyword.status === 'refining') {
+                keyword.status = 'pending';
+                element.classList.remove('refining');
+            } else {
+                keyword.status = 'refining';
+                element.classList.remove('accepted', 'rejected');
+                element.classList.add('refining');
+            }
+            checkKeywordsComplete();
+        }
+
+        function refineAllKeywords() {
+            const keywordsItem = metadataItems.find(m => m.isKeywordList);
+            refineItem(keywordsItem.id);
+        }
+
+        // Mock refined values for demo
+        const mockRefinedValues = {
+            'Title': 'Advanced Deep Learning Techniques for Accurate Protein Structure Prediction',
+            'Publication Date': '2024-03-22',
+            'DOI': '10.1234/revised.2024.003',
+            'Keywords': ['deep learning', 'AlphaFold', 'structural biology', 'protein prediction']
+        };
+
+        const mockRefinedAuthors = [
+            { name: 'Dr. Sarah M. Johnson', orcid: '0000-0002-1234-5678', affiliation: 'Stanford University School of Medicine' },
+            { name: 'Prof. Michael Chen', orcid: '0000-0002-9999-8888', affiliation: 'MIT Computer Science' },
+            { name: 'Dr. Anna Kowalski', orcid: '0000-0003-9876-5432', affiliation: 'University of Warsaw' },
+            { name: 'Dr. David Rodriguez', orcid: '0000-0001-5555-6666', affiliation: 'Barcelona Supercomputing Center' }
+        ];
+
+        const mockRefinedKeywords = [
+            'deep learning',
+            'transformer models',
+            'AlphaFold',
+            'protein structure prediction'
+        ];
+
+        function submitRefinement(id) {
+            const button = document.querySelector(`[data-id="${id}"] .refinement-submit`);
+            const textarea = document.getElementById(`refinement-text-${id}`);
+
+            if (!textarea.value.trim()) {
+                alert('Please provide clarification before submitting.');
+                return;
+            }
+
+            // Show loading state
+            button.classList.add('loading');
+            button.disabled = true;
+
+            // Simulate "thinking" with timeout
+            setTimeout(() => {
+                const item = metadataItems.find(m => m.id === id);
+
+                if (item.isAuthorList) {
+                    // Re-render authors with new data
+                    authorItems = mockRefinedAuthors.map(a => ({ ...a, status: 'pending' }));
+                    item.authors = authorItems;
+
+                    // Re-render the entire review to update authors
+                    const content = document.getElementById('content');
+                    const itemsHtml = metadataItems.map(item => {
+                        if (item.isAuthorList) {
+                            return renderAuthorsField(item);
+                        } else if (item.isKeywordList) {
+                            return renderKeywordsField(item);
+                        } else {
+                            return renderSimpleField(item);
+                        }
+                    }).join('');
+
+                    content.innerHTML = `
+                        <div class="review-container">
+                            <div class="metadata-list">
+                                ${itemsHtml}
+                            </div>
+                            <div class="unable-extract">
+                                <div class="unable-extract-title">Unable to extract with confidence</div>
+                                <div class="unable-extract-list">
+                                    ${unableToExtract.map(field => `<div class="unable-extract-item">${field}</div>`).join('')}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else if (item.isKeywordList) {
+                    // Re-render keywords with new data
+                    keywordItems = mockRefinedValues['Keywords'].map(k => ({ text: k, status: 'pending' }));
+                    item.keywords = keywordItems;
+
+                    // Re-render the entire review
+                    const content = document.getElementById('content');
+                    const itemsHtml = metadataItems.map(item => {
+                        if (item.isAuthorList) {
+                            return renderAuthorsField(item);
+                        } else if (item.isKeywordList) {
+                            return renderKeywordsField(item);
+                        } else {
+                            return renderSimpleField(item);
+                        }
+                    }).join('');
+
+                    content.innerHTML = `
+                        <div class="review-container">
+                            <div class="metadata-list">
+                                ${itemsHtml}
+                            </div>
+                            <div class="unable-extract">
+                                <div class="unable-extract-title">Unable to extract with confidence</div>
+                                <div class="unable-extract-list">
+                                    ${unableToExtract.map(field => `<div class="unable-extract-item">${field}</div>`).join('')}
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                } else {
+                    // Update simple field value
+                    const newValue = mockRefinedValues[item.field] || item.value + ' (refined)';
+                    item.value = newValue;
+
+                    const valueElement = document.querySelector(`[data-field-value="${id}"]`);
+                    if (valueElement) {
+                        valueElement.textContent = newValue;
+                        valueElement.style.animation = 'none';
+                        setTimeout(() => {
+                            valueElement.style.animation = 'slideIn 0.4s ease forwards';
+                        }, 10);
+                    }
+
+                    // Auto-accept and close refinement
+                    item.status = 'accepted';
+                    const element = document.querySelector(`[data-id="${id}"]`);
+                    element.classList.remove('refining');
+                    element.classList.add('accepted');
+                }
+
+                updateFooter();
+            }, 2000);
+        }
+
+        function submitAuthorRefinement(authorIdx) {
+            const button = document.querySelector(`[data-author-id="${authorIdx}"] .author-refinement-submit`);
+            const textarea = document.getElementById(`author-refinement-text-${authorIdx}`);
+
+            if (!textarea.value.trim()) {
+                alert('Please provide clarification before submitting.');
+                return;
+            }
+
+            // Show loading state
+            button.classList.add('loading');
+            button.disabled = true;
+
+            // Simulate "thinking" with timeout
+            setTimeout(() => {
+                // Update author with refined data
+                const refinedAuthor = mockRefinedAuthors[authorIdx];
+                authorItems[authorIdx] = { ...refinedAuthor, status: 'accepted' };
+
+                const authorsItem = metadataItems.find(m => m.isAuthorList);
+                authorsItem.authors = authorItems;
+
+                // Re-render the entire review
+                const content = document.getElementById('content');
+                const itemsHtml = metadataItems.map(item => {
+                    if (item.isAuthorList) {
+                        return renderAuthorsField(item);
+                    } else if (item.isKeywordList) {
+                        return renderKeywordsField(item);
+                    } else {
+                        return renderSimpleField(item);
+                    }
+                }).join('');
+
+                content.innerHTML = `
+                    <div class="review-container">
+                        <div class="metadata-list">
+                            ${itemsHtml}
+                        </div>
+                        <div class="unable-extract">
+                            <div class="unable-extract-title">Unable to extract with confidence</div>
+                            <div class="unable-extract-list">
+                                ${unableToExtract.map(field => `<div class="unable-extract-item">${field}</div>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                checkAuthorsComplete();
+            }, 2000);
+        }
+
+        function submitKeywordRefinement(keywordIdx) {
+            const button = document.querySelector(`[data-keyword-id="${keywordIdx}"] .keyword-refinement-submit`);
+            const textarea = document.getElementById(`keyword-refinement-text-${keywordIdx}`);
+
+            if (!textarea.value.trim()) {
+                alert('Please provide clarification before submitting.');
+                return;
+            }
+
+            // Show loading state
+            button.classList.add('loading');
+            button.disabled = true;
+
+            // Simulate "thinking" with timeout
+            setTimeout(() => {
+                // Update keyword with refined data
+                const refinedKeyword = mockRefinedKeywords[keywordIdx] || keywordItems[keywordIdx].text + ' (refined)';
+                keywordItems[keywordIdx] = { text: refinedKeyword, status: 'accepted' };
+
+                const keywordsItem = metadataItems.find(m => m.isKeywordList);
+                keywordsItem.keywords = keywordItems;
+
+                // Re-render the entire review
+                const content = document.getElementById('content');
+                const itemsHtml = metadataItems.map(item => {
+                    if (item.isAuthorList) {
+                        return renderAuthorsField(item);
+                    } else if (item.isKeywordList) {
+                        return renderKeywordsField(item);
+                    } else {
+                        return renderSimpleField(item);
+                    }
+                }).join('');
+
+                content.innerHTML = `
+                    <div class="review-container">
+                        <div class="metadata-list">
+                            ${itemsHtml}
+                        </div>
+                        <div class="unable-extract">
+                            <div class="unable-extract-title">Unable to extract with confidence</div>
+                            <div class="unable-extract-list">
+                                ${unableToExtract.map(field => `<div class="unable-extract-item">${field}</div>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                checkKeywordsComplete();
+            }, 2000);
+        }
+
+        function renderFooter(stage) {
+            const footer = document.getElementById('footer');
+
+            if (stage === 'file-selection') {
+                footer.innerHTML = `
+                    <div class="footer-info">2 files selected</div>
+                    <div>
+                        <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                        <button class="btn btn-primary" onclick="nextStage()" style="margin-left: 0.75rem;">Continue</button>
+                    </div>
+                `;
+            } else if (stage === 'processing') {
+                footer.innerHTML = `
+                    <div class="footer-info">Processing files...</div>
+                    <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                `;
+            } else if (stage === 'review') {
+                updateFooter();
+            }
+        }
+
+        function updateFooter() {
+            const accepted = metadataItems.filter(m => m.status === 'accepted').length;
+            const rejected = metadataItems.filter(m => m.status === 'rejected').length;
+            const pending = metadataItems.filter(m => m.status === 'pending' || m.status === 'refining').length;
+            const canApply = pending === 0;
+
+            const footer = document.getElementById('footer');
+            footer.innerHTML = `
+                <div class="footer-info">
+                    ${accepted} accepted • ${rejected} rejected • ${pending} pending
+                </div>
+                <div>
+                    <button class="btn btn-secondary" onclick="goToStep(0)">Back</button>
+                    <button class="btn btn-primary" onclick="applyChanges()" ${canApply ? '' : 'disabled'} style="margin-left: 0.75rem;">
+                        Apply Changes
+                    </button>
+                </div>
+            `;
+        }
+
+        function nextStage() {
+            currentStage++;
+            updateStepIndicator();
+            if (currentStage === 1) {
+                renderProcessing();
+            }
+        }
+
+        function applyChanges() {
+            alert('Changes applied! The modal would close and metadata would be populated in the form.');
+        }
+
+        function closeModal() {
+            alert('Modal would close without applying changes.');
+        }
+
+        // Initialize
+        renderFileSelection();
+        updateStepIndicator();
+    </script>
+</body>
+</html>
